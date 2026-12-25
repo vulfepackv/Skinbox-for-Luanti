@@ -13,9 +13,18 @@ canvas{width:260px;max-width:100%;height:auto;image-rendering:pixelated;display:
 button{font:inherit;padding:.6rem 1rem;width:100%}
 textarea{box-sizing:border-box;width:100%;height:6rem}
 input[type=file]{max-width:100%}
+fieldset{display:flex;gap:1.5rem;justify-content:center;border:0;padding:0;margin:0 0 1rem}
+fieldset label{margin:0}
+[hidden]{display:none!important}
+#capeview{width:100%}
 </style>
-<h1>Choose your skin</h1>
+<h1 id="title">Choose your skin</h1>
+<fieldset aria-label="What to make a code for">
+<label><input type="radio" name="mode" value="skin" checked> Skin</label>
+<label><input type="radio" name="mode" value="cape"> Cape and elytra</label>
+</fieldset>
 
+<div id="skinmode">
 <section>
 <h2>1. Pick your PNG</h2>
 <input type="file" id="file" accept=".png,image/png">
@@ -28,12 +37,30 @@ input[type=file]{max-width:100%}
 <h2>2. Check the preview</h2>
 <canvas id="view" width="26" height="32" aria-label="Skin preview"></canvas>
 </section>
+</div>
+
+<div id="capemode" hidden>
+<section>
+<h2>1. Pick your PNG</h2>
+<input type="file" id="capefile" accept=".png,image/png" aria-label="Cape PNG">
+<p class="note">Use the Minecraft cape layout: 64x32, 46x22 or 22x17, or an HD multiple of those.</p>
+<label>Different elytra (optional)<br><input type="file" id="wingfile" accept=".png,image/png"></label>
+<p class="note">Takes the wings from this file instead.</p>
+<label><input type="checkbox" id="usecape" disabled> Include the cape</label>
+<label><input type="checkbox" id="usewings" disabled> Include the elytra</label>
+</section>
+
+<section>
+<h2>2. Check the preview</h2>
+<canvas id="capeview" width="40" height="22" aria-label="Cape and elytra preview"></canvas>
+</section>
+</div>
 
 <section>
 <h2>3. Copy your code</h2>
-<button id="copy" disabled>Copy skin code</button>
+<button id="copy" disabled>Copy code</button>
 <p id="msg" role="status">Pick a 64x32 or 64x64 PNG.</p>
-<textarea id="code" readonly aria-label="Skin code"></textarea>
+<textarea id="code" readonly aria-label="Code"></textarea>
 </section>
 
 <script>
@@ -89,6 +116,112 @@ $("file").onchange = () => {
   };
   next.src = URL.createObjectURL(file);
 };
+
+// Capes. Codes start with what they contain: "cape:", "elytra:" or "cape+elytra:"
+const MAX_CODE = 24000, CAPE = [0,0,22,17], WINGS = [22,0,24,22];
+let capeImg, wingImg;
+const mode = () => document.querySelector("[name=mode]:checked").value;
+function canvas(w, h) {
+  const c = document.createElement("canvas"), x = c.getContext("2d", {willReadFrequently: true});
+  c.width = w; c.height = h; x.imageSmoothingEnabled = false;
+  return [c, x];
+}
+// Pixels per texture unit, or nothing if the size isn't a known cape layout
+function unit(img) {
+  for (const [w, h] of [[64,32],[46,22],[22,17]]) {
+    const u = img.width / w;
+    if (Number.isInteger(u) && img.height === h * u) return u;
+  }
+}
+// Is there artwork here? Wings always need some see-through pixels around their
+// shape or some detail, so one flat color is only the file's background.
+function painted(img, [x, y, w, h], flatCounts) {
+  const u = unit(img), [, t] = canvas(w * u, h * u);
+  t.drawImage(img, -x * u, -y * u);
+  const p = new Uint32Array(t.getImageData(0, 0, w * u, h * u).data.buffer);
+  return p.some(v => v >>> 24) && (flatCounts || p.some(v => v !== p[0]));
+}
+const hasCape = img => !!img && painted(img, [1,1,10,16], true);
+const hasWings = img => !!img && painted(img, [36,2,10,20], false);
+function capeCode(k) {
+  const [c, x] = canvas(64 * k, 32 * k), kinds = [];
+  // Only the parts in use are copied, which keeps the code short
+  const put = (img, [px, py, w, h]) => {
+    const u = unit(img);
+    x.drawImage(img, px*u, py*u, w*u, h*u, px*k, py*k, w*k, h*k);
+  };
+  if ($("usecape").checked) { put(capeImg, CAPE); kinds.push("cape"); }
+  if ($("usewings").checked) { put(wingImg || capeImg, WINGS); kinds.push("elytra"); }
+  return [c, kinds.join("+") + ":" + c.toDataURL("image/png").split(",")[1]];
+}
+function buildCape() {
+  const v = $("capeview").getContext("2d");
+  $("code").value = ""; $("copy").disabled = true;
+  v.clearRect(0, 0, $("capeview").width, $("capeview").height);
+  if (!$("usecape").checked && !$("usewings").checked) {
+    $("msg").textContent = capeImg || wingImg ? "Tick the cape, the elytra or both." : "Pick a cape PNG.";
+    return;
+  }
+  // The server takes 64, 128 or 256 wide; shrink until the code is short enough
+  const used = [$("usecape").checked && capeImg, $("usewings").checked && (wingImg || capeImg)];
+  const full = Math.max(...used.filter(Boolean).map(unit));
+  let k = full >= 4 ? 4 : full >= 2 ? 2 : 1, [c, code] = capeCode(k);
+  while (code.length > MAX_CODE && k > 1) [c, code] = capeCode(k /= 2);
+  if (code.length > MAX_CODE) { $("msg").textContent = "That picture is too detailed to fit in a code."; return; }
+  // Seen from behind: the cape on the left, both wings on the right
+  $("capeview").width = 40 * k; $("capeview").height = 22 * k;
+  v.imageSmoothingEnabled = false;
+  if ($("usecape").checked) v.drawImage(c, k, k, 10*k, 16*k, 3*k, 3*k, 10*k, 16*k);
+  if ($("usewings").checked) {
+    v.drawImage(c, 36*k, 2*k, 10*k, 20*k, 17*k, k, 10*k, 20*k);
+    v.save(); v.scale(-1, 1);
+    v.drawImage(c, 36*k, 2*k, 10*k, 20*k, -37*k, k, 10*k, 20*k);
+    v.restore();
+  }
+  $("code").value = code;
+  $("copy").disabled = false;
+  $("msg").textContent = (k < full ? `Reduced to ${64 * k}x${32 * k} to fit. ` : "") +
+    "Ready. Copy the code, then paste it into the Capes tab.";
+}
+function pickCape(input, set) {
+  const file = input.files[0];
+  set(null);
+  const done = problem => {
+    const cape = hasCape(capeImg), wings = hasWings(wingImg || capeImg);
+    $("usecape").checked = cape; $("usecape").disabled = !cape;
+    $("usewings").checked = wings; $("usewings").disabled = !wings;
+    buildCape();
+    if (problem) $("msg").textContent = problem;
+    else if ((capeImg || wingImg) && !cape && !wings) $("msg").textContent = "There is no cape or elytra in that file.";
+  };
+  if (!file) return done();
+  const next = new Image();
+  next.onerror = () => done("That file isn’t a readable PNG.");
+  next.onload = () => {
+    if (input.files[0] !== file) return;
+    if (!unit(next)) return done(`That image is ${next.width}x${next.height}. It needs to be 64x32, 46x22 or 22x17, or a multiple of those.`);
+    set(next);
+    done();
+  };
+  next.src = URL.createObjectURL(file);
+}
+$("capefile").onchange = () => pickCape($("capefile"), i => capeImg = i);
+$("wingfile").onchange = () => pickCape($("wingfile"), i => wingImg = i);
+$("usecape").onchange = $("usewings").onchange = buildCape;
+
+function setMode() {
+  const cape = mode() === "cape";
+  $("capemode").hidden = !cape; $("skinmode").hidden = cape;
+  $("title").textContent = cape ? "Choose your cape" : "Choose your skin";
+  $("code").value = ""; $("copy").disabled = true;
+  if (cape) buildCape();
+  else { $("msg").textContent = "Pick a 64x32 or 64x64 PNG."; build(); }
+}
+for (const el of document.querySelectorAll("[name=mode]")) el.onchange = setMode;
+// The in-game Capes tab links here with #cape
+if (location.hash === "#cape") document.querySelector("[value=cape]").checked = true;
+setMode();
+
 $("copy").onclick = async () => {
   $("code").select();
   try { await navigator.clipboard.writeText($("code").value); $("msg").textContent = "Copied."; }

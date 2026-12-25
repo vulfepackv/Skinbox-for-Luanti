@@ -70,6 +70,9 @@ end
 -- Returns clean base64 and height for a 64x32 or 64x64 PNG
 local function check(code)
   code = (code or ""):gsub("%s", "")
+  if code:find("^cape[:+]") or code:find("^elytra:") then
+    return nil, S("That is a cape code. Use the Capes tab.")
+  end
   local slim, data = code:match("^(slim:)(.*)$")
   data = data or code
   if #data > 24000 then return nil, S("That skin code is too large.") end
@@ -126,7 +129,40 @@ local function base_mesh()
   if core.global_exists("armor") then return "3d_armor_character.b3d" end
   return "character.b3d"
 end
+-- Stretch 3 pixel arms to 4 for a model that expects regular arms
+local function widened(code)
+  local skin = esc(tex(code))
+  local out = {"[combine:64x32:0,0=" .. skin}
+  for _, f in ipairs({{44, 16, 3, 4, 44}, {47, 16, 3, 4, 48}, {44, 20, 3, 12, 44},
+      {47, 20, 4, 12, 48}, {51, 20, 3, 12, 52}}) do
+    local piece = "[combine:" .. f[3] .. "x" .. f[4] .. ":-" .. f[1] .. ",-" .. f[2] ..
+      "=" .. skin .. "^[resize:4x" .. f[4]
+    out[#out + 1] = f[5] .. "," .. f[2] .. "=" .. esc(piece)
+  end
+  local result = table.concat(out, ":")
+  -- Player textures are sent in a field with a hard size limit
+  return #result < 60000 and result or hand_texture(code)
+end
+
+-- Animation mods bring their own player models. Swapping those out breaks them,
+-- so once one is seen, leave every model alone and repaint it with a 64x32 copy.
+local foreign = core.get_modpath("character_anim") ~= nil
+local function detect(player)
+  local mesh = player:get_properties().mesh
+  if not mesh or mesh == "" or mesh:find("^skinbox_") then return end
+  local female = base_mesh():gsub("%.b3d$", "_female.b3d")
+  if mesh ~= base_mesh() and mesh ~= female and mesh ~= "character.b3d" then
+    foreign = true
+  end
+end
+
+local function shown(code)
+  if not foreign then return tex(code) end
+  return is_slim(code) and widened(code) or hand_texture(code)
+end
+
 local function mesh_for(h, slim)
+  if foreign then return base_mesh() end
   if slim then
     return (h == 64 and "skinbox_slim_" or "skinbox_slim32_") .. base_mesh()
   end
@@ -136,6 +172,8 @@ end
 -- Games keep their own model name (for animations); only the mesh is swapped
 local original_mesh = {}
 local function set_mesh(player)
+  detect(player)
+  if foreign then return end
   local code = player:get_meta():get_string("skinbox:code")
   if code == "" then return end
   local h = height(code)
@@ -151,7 +189,7 @@ end
 
 local function skin_of(player)
   local code = player:get_meta():get_string("skinbox:code")
-  return code ~= "" and tex(code) or nil
+  return code ~= "" and shown(code) or nil
 end
 
 local function wrap(tbl, key, fn)
@@ -255,7 +293,8 @@ if mcl then
   end
 
   wear = function(player, code)
-    mcl_player.player_set_skin(player, tex(code))
+    detect(player) -- before choosing which texture to paint
+    mcl_player.player_set_skin(player, shown(code))
     set_hand(player)
   end
   unwear = function(player)
@@ -301,7 +340,8 @@ else
   end
 
   wear = function(player, code)
-    body(player, tex(code))
+    detect(player) -- before choosing which texture to paint
+    body(player, shown(code))
     -- The armor repaint already sets the mesh, so only do one of the two
     if uses_armor and armor.textures[player:get_player_name()] then
       armor:update_player_visuals(player)
@@ -431,6 +471,12 @@ local function flat(code, h, back, left, top)
   return table.concat(out)
 end
 
+-- Row of tabs above both menus
+local function tabs(current)
+  return "tabheader[0,0;16,0.9;tabs;" .. F(S("Skins")) .. "," .. F(S("Capes and elytra")) ..
+    ";" .. current .. ";false;true]"
+end
+
 local function show(name, msg)
   local player = core.get_player_by_name(name)
   if not player then return end
@@ -469,7 +515,7 @@ local function show(name, msg)
   local model = ""
   if code then
     model = "model[5.8,0.4;3.8,4;preview;" .. mesh_for(h, is_slim(code)) .. ";" ..
-      F(tex(code)) .. ",blank.png,blank.png;0,180;false;true;0,79]" ..
+      F(shown(code)) .. ",blank.png,blank.png;0,180;false;true;0,79]" ..
       flat(code, h, false, 5.95, 4.6) .. flat(code, h, true, 7.95, 4.6)
   end
 
@@ -478,7 +524,7 @@ local function show(name, msg)
   end
   d.open = true
   core.show_formspec(name, "skinbox:menu", table.concat({
-    "formspec_version[6]size[16,11.6]",
+    "formspec_version[6]size[16,11.6]", tabs(1),
     "field[0.4,0.7;3.4,0.8;search;", F(S("Search")), ";", F(d.search or ""), "]",
     "field_close_on_enter[search;false]",
     button(3.9, 0.7, 1.5, "find", S("Find")),
@@ -508,6 +554,14 @@ local function show(name, msg)
     "textarea[10,10.25;5.6,1.3;;;", F(msg or S("Or pick a saved skin.")), "]",
   }))
 end
+
+local capes = assert(loadfile(core.get_modpath("skinbox") .. "/capes.lua"))({
+  S = S, F = F, esc = esc, cut = cut, wrapped = wrapped, load = load, save = save,
+  is_mod = is_mod, may_upload = may_upload, limit_for = limit_for, new_uid = new_uid,
+  removed = removed, blocked = blocked, max_total = max_total, picker = picker,
+  mcl = mcl, tabs = tabs, show_skins = show,
+  PER_PAGE = PER_PAGE, MAX_LENGTH = MAX_LENGTH,
+})
 
 core.register_chatcommand("skinbox", {
   description = S("Open the skin menu"),
@@ -596,6 +650,11 @@ core.register_on_player_receive_fields(function(player, form, f)
   end
   if f.private then
     d.private = f.private == "true"
+    return true
+  end
+  if f.tabs == "2" then
+    d.open = false
+    capes.show(name)
     return true
   end
 
