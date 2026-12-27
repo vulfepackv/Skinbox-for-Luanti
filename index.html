@@ -1,0 +1,115 @@
+<!doctype html><meta charset="utf-8"><title>Skinbox skin picker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--page:#f3f1f7;--box:#fff;--soft:#f0edf6;--text:#2d2a36;--note:#6b6678;--accent:#6c55c9;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--page:#17161c;--box:#222029;--soft:#2b2933;--text:#eceaf2;--note:#aaa6b8;--accent:#a996f2;--on:#1b1826}}
+body{font-family:Nunito,ui-rounded,system-ui,sans-serif;line-height:1.5;color:var(--text);background:var(--page);max-width:28rem;margin:0 auto;padding:1.5rem 1rem}
+header{text-align:center;margin-bottom:1.5rem}
+h1{font-size:1.7rem;font-weight:800;margin:0}
+header p{color:var(--note);margin:.25rem 0 0}
+section{background:var(--box);border-radius:18px;padding:1.25rem;margin-bottom:1rem;box-shadow:0 2px 10px #0000000f}
+h2{display:flex;align-items:center;gap:.6rem;font-size:1.1rem;margin:0 0 1rem}
+h2 b{display:grid;place-items:center;width:1.8rem;height:1.8rem;border-radius:50%;background:var(--accent);color:var(--on);font-size:.95rem}
+input[type=file]{box-sizing:border-box;width:100%;font:inherit;padding:.8rem;border:2px dashed var(--accent);border-radius:12px;background:var(--soft)}
+input[type=file]::file-selector-button,button{font:inherit;font-weight:700;border:0;border-radius:999px;background:var(--accent);color:var(--on);cursor:pointer}
+input[type=file]::file-selector-button{padding:.4rem 1rem;margin-right:.75rem}
+label{display:flex;gap:.6rem;align-items:flex-start;margin-top:.75rem}
+input[type=checkbox]{width:1.15rem;height:1.15rem;margin:.2rem 0 0;flex:none;accent-color:var(--accent)}
+.note{font-size:.85rem;color:var(--note);margin:.75rem 0 0}
+.stage{background:var(--soft);border-radius:12px;padding:1rem}
+canvas{width:260px;max-width:100%;height:auto;image-rendering:pixelated;display:block;margin:0 auto}
+button{width:100%;padding:.8rem}
+button:disabled{opacity:.4;cursor:default}
+#msg{text-align:center}
+textarea{box-sizing:border-box;width:100%;height:4.5rem;border:0;border-radius:12px;background:var(--soft);color:var(--note);padding:.6rem;font-size:.75rem;resize:vertical}
+/* Wide windows: the three steps sit side by side */
+@media (min-width:56rem){
+body{max-width:70rem}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+section{margin:0}
+}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+</style>
+<header>
+<h1>Choose your skin</h1>
+<p>Skinbox 3.0 test · your PNG stays in this browser</p>
+</header>
+
+<main>
+<section>
+<h2><b>1</b> Pick your PNG</h2>
+<input type="file" id="file" accept=".png,image/png" aria-label="Skin PNG">
+<label><input type="checkbox" id="slim"> Slim (3 pixel) arms</label>
+<label><input type="checkbox" id="cape"> Cape* (paint it 8 wide, 12 tall, top left corner at x 56, y 20.)</label>
+<p class="note">*The Cape feature is visible only on games that use this area of the skin image to render capes, such as Mineclonia and VoxeLibre. Please check first.</p>
+</section>
+
+<section>
+<h2><b>2</b> Check the preview</h2>
+<div class="stage"><canvas id="view" width="26" height="32" aria-label="Skin preview"></canvas></div>
+</section>
+
+<section>
+<h2><b>3</b> Copy your code</h2>
+<button id="copy" disabled>Copy skin code</button>
+<p id="msg" role="status">Pick a 64x32 or 64x64 PNG.</p>
+<textarea id="code" readonly aria-label="Skin code"></textarea>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id), g = $("view").getContext("2d");
+let img;
+function build() {
+  if (!img) return;
+  const c = document.createElement("canvas"), x = c.getContext("2d"), tall = img.height === 64;
+  c.width = 64; c.height = img.height;
+  x.imageSmoothingEnabled = false;
+  x.drawImage(img, 0, 0);
+  const cape = $("cape").checked;
+  if (!cape) x.clearRect(56, 16, 8, tall ? 32 : 16);
+  g.clearRect(0,0,26,32);
+  if (cape) g.drawImage(c, 56, 20, 8, 12, 18, 8, 8, 12);
+  const part = (sx,sy,w,h,dx,dy) => g.drawImage(c,sx,sy,w,h,dx,dy,w,h);
+  const slim = $("slim").checked, a = slim ? 3 : 4;
+  part(8,8,8,8,4,0); part(20,20,8,12,4,8); part(4,20,4,12,4,20);
+  part(44,20,a,12,4-a,8);
+  if (tall) {
+    part(36,52,a,12,12,8); part(20,52,4,12,8,20);
+    // Outer layers, drawn over the body
+    part(40,8,8,8,4,0); part(20,36,8,12,4,8); part(44,36,a,12,4-a,8); part(4,36,4,12,4,20);
+    part(52,52,a,12,12,8); part(4,52,4,12,8,20);
+  }
+  else { part(44,20,a,12,12,8); part(4,20,4,12,8,20); }
+  $("code").value = (slim ? "slim:" : "") + c.toDataURL("image/png").split(",")[1];
+  $("copy").disabled = false;
+  $("msg").textContent = "Ready. Copy the code, then paste it into the skin menu.";
+}
+$("slim").onchange = $("cape").onchange = build;
+$("file").onchange = () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  img = null; $("code").value = ""; $("copy").disabled = true; g.clearRect(0,0,26,32);
+  const next = new Image();
+  next.onerror = () => $("msg").textContent = "That file isn’t a readable PNG.";
+  next.onload = () => {
+    if (next.width !== 64 || (next.height !== 32 && next.height !== 64)) {
+      $("msg").textContent = `That image is ${next.width}x${next.height}. It needs to be 64x32 or 64x64.`;
+      return;
+    }
+    img = next;
+    // Slim 64x64 skins leave this right-arm column empty
+    const t = document.createElement("canvas").getContext("2d");
+    t.drawImage(next, 0, 0);
+    $("slim").checked = next.height === 64 && t.getImageData(55, 20, 1, 1).data[3] === 0;
+    build();
+  };
+  next.src = URL.createObjectURL(file);
+};
+$("copy").onclick = async () => {
+  $("code").select();
+  try { await navigator.clipboard.writeText($("code").value); $("msg").textContent = "Copied."; }
+  catch { $("msg").textContent = "Press Ctrl+C to copy."; }
+};
+</script>
