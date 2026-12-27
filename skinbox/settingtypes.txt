@@ -1,6 +1,0 @@
-skinbox.picker_url (Skin picker web address) string https://vulfepackv.github.io/Skinbox-for-Luanti/
-skinbox.require_upload_priv (Require the skinbox_upload privilege to upload) bool false
-skinbox.max_skins_per_player (Saved skins allowed per player, 0 for no limit) int 0 0
-skinbox.max_skins_total (Most skins on the server list and 3D arms, 0 for no limit) int 300 0
-skinbox.arm_expiry_days (Days offline before a worn skin loses its 3D arm, 0 for never) int 30 0
-skinbox.arms_3d (3D first-person arms in Mineclonia and VoxeLibre) bool true
